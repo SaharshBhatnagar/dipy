@@ -1068,7 +1068,7 @@ class MotionCorrectionFlow(Workflow):
         for dwi, bval, bvec, omoved, oafffine, obvecs in io_it:
             # Load the data from the input files and store into objects.
             logger.info(f"Loading {dwi}")
-            data, affine = load_nifti(dwi)
+            data, affine, img = load_nifti(dwi, return_img=True)
 
             bvals, bvecs = read_bvals_bvecs(bval, bvec)
             # If all b-values are smaller or equal to the b0 threshold, it is
@@ -1099,7 +1099,7 @@ class MotionCorrectionFlow(Workflow):
             )
 
             # Saving the corrected image file
-            save_nifti(omoved, reg_img.get_fdata(), affine)
+            save_nifti(omoved, reg_img.get_fdata(), affine, hdr=img.header)
             # Write the affine matrix array to disk
             with open(oafffine, "w") as outfile:
                 outfile.write(f"# Array shape: {reg_affines.shape}\n")
@@ -2219,7 +2219,7 @@ class EddyCorrectionFlow(Workflow):
                 num_processes=num_processes,
                 verbose=True,
             )
-            save_nifti(ocorrected, corrected, img.affine)
+            save_nifti(ocorrected, corrected, img.affine, hdr=img.header)
             np.savetxt(obvecs, bvecs_rot, fmt="%.8f")
             np.savetxt(obvals, bvals[None], fmt="%g")
             affines = np.moveaxis(info["affines"], 0, -1)

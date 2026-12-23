@@ -1803,3 +1803,71 @@ def test_eddy_correction_flow_rejects_bad_inputs(tmp_path):
         npt.assert_raises(
             ValueError, EddyCorrectionFlow().run, *args, out_dir=str(tmp_path), **kwargs
         )
+
+
+def test_motion_correction_preserves_header(tmp_path):
+    dwi_path, bval_path, bvec_path = get_fnames(name="small_25")
+    img = nib.load(dwi_path)
+    hdr = img.header.copy()
+    hdr.set_zooms((*img.header.get_zooms()[:3], 3.2))
+    hdr.set_xyzt_units("mm", "sec")
+    hdr["descrip"] = b"motion header test"
+
+    in_dwi = tmp_path / "dwi.nii.gz"
+    save_nifti(in_dwi, np.asarray(img.dataobj), img.affine, hdr=hdr)
+
+    out_dir = tmp_path / "out"
+    flow = MotionCorrectionFlow()
+    flow.run(
+        str(in_dwi),
+        bval_path,
+        bvec_path,
+        level_iters=[1, 1],
+        out_dir=str(out_dir),
+    )
+
+    out_img = nib.load(flow.last_generated_outputs["out_moved"])
+    npt.assert_equal(out_img.shape, img.shape)
+    npt.assert_equal(out_img.get_data_dtype(), img.get_data_dtype())
+    npt.assert_allclose(out_img.affine, img.affine)
+    npt.assert_allclose(out_img.header.get_zooms(), hdr.get_zooms())
+    npt.assert_equal(out_img.header.get_xyzt_units(), ("mm", "sec"))
+    npt.assert_equal(
+        bytes(out_img.header["descrip"]).rstrip(b"\x00"),
+        b"motion header test",
+    )
+
+
+def test_eddy_correction_flow_preserves_header(tmp_path):
+    paths, _, _ = _eddy_inputs(tmp_path)
+    img = nib.load(paths["dwi"])
+    hdr = img.header.copy()
+    hdr.set_zooms((*img.header.get_zooms()[:3], 2.5))
+    hdr.set_xyzt_units("mm", "sec")
+    hdr["descrip"] = b"eddy header test"
+    save_nifti(paths["dwi"], np.asarray(img.dataobj), img.affine, hdr=hdr)
+
+    out_dir = tmp_path / "out"
+    flow = EddyCorrectionFlow()
+    flow.run(
+        paths["dwi"],
+        paths["bvals"],
+        paths["bvecs"],
+        field_file=paths["field_vox"],
+        field_units="voxels",
+        pe_direction="i",
+        eddy_iters=1,
+        num_processes=1,
+        out_dir=str(out_dir),
+    )
+
+    out_img = nib.load(flow.last_generated_outputs["out_corrected"])
+    npt.assert_equal(out_img.shape, img.shape)
+    npt.assert_equal(out_img.get_data_dtype(), img.get_data_dtype())
+    npt.assert_allclose(out_img.affine, img.affine)
+    npt.assert_allclose(out_img.header.get_zooms(), hdr.get_zooms())
+    npt.assert_equal(out_img.header.get_xyzt_units(), ("mm", "sec"))
+    npt.assert_equal(
+        bytes(out_img.header["descrip"]).rstrip(b"\x00"),
+        b"eddy header test",
+    )
