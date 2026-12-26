@@ -714,6 +714,8 @@ def response_from_mask_msmt(gtab, data, mask_wm, mask_gm, mask_csf, *, tol=20):
         mask from where to compute the CSF response function.
     tol : int
         tolerance gap for b-values clustering. (Default = 20)
+        A ``UserWarning`` is emitted if the b0 volumes selected with ``tol``
+        differ from ``gtab.b0s_mask``.
 
     Returns
     -------
@@ -748,6 +750,17 @@ def response_from_mask_msmt(gtab, data, mask_wm, mask_gm, mask_csf, *, tol=20):
     list_bvals = unique_bvals_tolerance(bvals, tol=tol)
 
     b0_indices = get_bval_indices(bvals, list_bvals[0], tol=tol)
+    gtab_b0_indices = np.flatnonzero(gtab.b0s_mask)
+    if not np.array_equal(b0_indices, gtab_b0_indices):
+        warnings.warn(
+            f"b0 volumes selected using tol={tol} "
+            f"({len(b0_indices)} volume(s)) do not match gtab.b0s_mask "
+            f"with b0_threshold={gtab.b0_threshold} "
+            f"({len(gtab_b0_indices)} volume(s)). "
+            "Continuing with the tol-selected b0 volumes.",
+            UserWarning,
+            stacklevel=2,
+        )
     b0_map = np.mean(data[..., b0_indices], axis=-1)[..., np.newaxis]
 
     masks = [mask_wm, mask_gm, mask_csf]

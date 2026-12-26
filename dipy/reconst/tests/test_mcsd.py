@@ -4,7 +4,7 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from dipy.core.gradients import GradientTable
+from dipy.core.gradients import GradientTable, gradient_table
 from dipy.data import default_sphere, get_3shell_gtab
 from dipy.reconst import shm
 from dipy.reconst.mcsd import (
@@ -492,3 +492,42 @@ def test_auto_response_msmt(rng=None):
         npt.assert_array_equal(response_auto_wm, response_from_mask_wm)
         npt.assert_array_equal(response_auto_gm, response_from_mask_gm)
         npt.assert_array_equal(response_auto_csf, response_from_mask_csf)
+
+
+def test_response_from_mask_msmt_warns_on_b0_tol_mismatch():
+    bvecs = default_sphere.vertices[:10]
+    bvals = np.array([0, 20, 40, 1000, 1000, 1000, 1000, 1000, 1000, 1000])
+    gtab = gradient_table(bvals, bvecs=bvecs, b0_threshold=30)
+    signal = single_tensor(gtab, S0=1.0, evals=np.array([1.7e-3, 0.4e-3, 0.4e-3]))
+    data = np.broadcast_to(signal, (2, 2, 1, len(bvals))).copy()
+    mask = np.ones((2, 2, 1), dtype=bool)
+
+    with pytest.warns(UserWarning, match="do not match gtab.b0s_mask"):
+        response_from_mask_msmt(gtab, data, mask, mask, mask, tol=20)
+
+
+def test_response_from_mask_msmt_warns_when_tol_excludes_b0():
+    bvecs = default_sphere.vertices[:16]
+    bvals = np.array([0, 30] + [1000] * 7 + [2000] * 7)
+    gtab = gradient_table(bvals, bvecs=bvecs, b0_threshold=30)
+    signal = single_tensor(gtab, S0=1.0, evals=np.array([1.7e-3, 0.4e-3, 0.4e-3]))
+    data = np.broadcast_to(signal, (2, 2, 1, len(bvals))).copy()
+    mask = np.ones((2, 2, 1), dtype=bool)
+
+    with pytest.warns(UserWarning, match="do not match gtab.b0s_mask"):
+        response_wm, _, _ = response_from_mask_msmt(
+            gtab, data, mask, mask, mask, tol=20
+        )
+    npt.assert_equal(response_wm.shape, (3, 4))
+
+
+@set_random_number_generator()
+def test_response_from_mask_msmt_no_b0_warning_when_matching(rng=None):
+    gtab, data, masks_gt, _ = get_test_data(rng)
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        response_from_mask_msmt(
+            gtab, data, masks_gt[0], masks_gt[1], masks_gt[2], tol=20
+        )
+    b0_warnings = [x for x in w if "gtab.b0s_mask" in str(x.message)]
+    npt.assert_equal(len(b0_warnings), 0)
